@@ -1,6 +1,6 @@
 // Garde la page et les vignettes déjà vues pour le mode hors ligne
 const CACHE = "recherche-v1";
-self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.add("mobile.html")).then(() => self.skipWaiting())));
+self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.add("index.html")).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
   const url = e.request.url;
