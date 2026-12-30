@@ -1,260 +1,126 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Suivi Commandes — AINM</title>
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0f1117">
-
-  <!-- Librairie SheetJS pour lire Excel (.xlsx, .xlsm, .xls) et CSV côté client -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-
-  <!-- Styles de la recherche (BL / DM / symbole / intitulé) -->
-  <style>
-    .search-row { display: flex; align-items: center; gap: 8px; width: 100%; }
-    .search-wrap { position: relative; flex: 1; }
-    .search-wrap .search-box { width: 100%; margin-bottom: 0; padding-right: 32px; box-sizing: border-box; }
-    #clearSearch {
-      display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
-      background: transparent; border: none; color: var(--muted, #888);
-      font-size: 1rem; line-height: 1; padding: 6px 8px; cursor: pointer;
-    }
-    .only-match {
-      display: flex; align-items: center; gap: 6px; margin-top: 6px;
-      font-size: 0.7rem; color: var(--muted, #888); cursor: pointer;
-    }
-    .search-hint { font-size: 0.65rem; color: var(--muted, #888); margin-top: 3px; line-height: 1.3; }
-
-    /* Résultats par symbole / intitulé dans la liste des BL */
-    .bl-hits { margin-top: 5px; border-top: 1px dashed var(--border, #2a2f3d); padding-top: 4px; }
-    .bl-hit { font-size: 0.7rem; color: var(--warn, #f0a500); line-height: 1.25; margin-bottom: 2px; word-break: break-word; }
-    .bl-hit b { font-weight: 700; }
-    .bl-hit-q { font-weight: 700; white-space: nowrap; }
-    .bl-hit.more { color: var(--muted, #888); font-style: italic; }
-
-    /* Lignes trouvées dans le tableau du BL */
-    tr.sym-match td { background: rgba(240, 165, 0, 0.18) !important; }
-    tr.sym-match { outline: 2px solid var(--warn, #f0a500); outline-offset: -2px; }
-    tr.sym-hidden { display: none; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recherche matière</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;margin:0;padding:12px}
+input,button{font:inherit;padding:12px;border-radius:8px;border:1px solid #888}
+#q,#connexion input{width:100%;box-sizing:border-box;margin-bottom:8px}
+article{display:flex;gap:10px;border:1px solid #8886;border-radius:8px;padding:10px;margin:8px 0}
+article>div{flex:1;min-width:0;overflow-wrap:anywhere}
+article img{width:84px;height:84px;object-fit:contain;background:#fff;border-radius:6px;align-self:center}
+small{opacity:.8}
+body{background:linear-gradient(160deg,#4f46e522,#ec489922,#f59e0b22) fixed}
+header{background:linear-gradient(120deg,#4f46e5,#db2777,#f59e0b);color:#fff;border-radius:16px;padding:14px;margin-bottom:10px;font-size:1.3em;font-weight:800}
+.puces{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.puces button{border-radius:20px;padding:9px 14px;border:2px solid var(--c);background:transparent;color:inherit;font-weight:700}
+.puces button[aria-pressed=true]{background:var(--c);color:#fff}
+#chantiers{width:100%;box-sizing:border-box;font:inherit;padding:10px;border-radius:8px;margin-bottom:8px}
+article{background:Canvas;border:0;border-left:7px solid var(--c);border-radius:14px;box-shadow:0 2px 8px #0002}
+.badge{display:inline-block;background:var(--c);color:#fff;border-radius:12px;padding:2px 10px;font-weight:700;margin:4px 0}
+.jauge{height:9px;border-radius:5px;background:#8883;overflow:hidden;margin:4px 0}
+.jauge i{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#14b8a6)}
+</style>
 </head>
 <body>
-<!-- ÉCRAN DE VERROUILLAGE / DEMANDE D'ACCÈS -->
-<div id="auth-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 99999; justify-content: center; align-items: center;">
-    <div style="background: white; padding: 30px; border-radius: 8px; width: 400px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
-        <h2 style="margin-top: 0; color: #333;">Accès à l'application</h2>
-        <p id="auth-message" style="color: #666; font-size: 14px; margin-bottom: 20px;">Veuillez renseigner vos informations pour demander l'accès.</p>
-
-        <!-- Formulaire de demande -->
-        <div id="form-demande">
-            <input type="text" id="req-prenom" placeholder="Votre Prénom" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;"><br>
-            <input type="text" id="req-nom" placeholder="Votre Nom" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;"><br>
-            <input type="email" id="req-email" placeholder="Votre Email professionnel" style="width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box;"><br>
-            <button onclick="envoyerDemandeAcces()" style="background: #007bff; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold;">Demander l'accès</button>
-        </div>
-
-        <!-- Message si déjà demandé mais en attente -->
-        <div id="attente-validation" style="display: none;">
-            <p style="color: #d9534f; font-weight: bold; margin-bottom: 10px;">Votre demande est en cours de validation par l'administrateur.</p>
-            <p style="font-size: 13px; color: #666; margin-bottom: 15px;">Revenez plus tard et cliquez sur le bouton ci-dessous pour vérifier.</p>
-            <button onclick="verifierAcces()" style="background: #6c757d; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; width: 100%;">Vérifier si validé</button>
-        </div>
-    </div>
-</div>
-<!-- ================= DÉBUT HEADER / NAVIGATION ================= -->
-<header>
-  <div class="logo">📦 Suivi Commandes <span>AINM</span></div>
-
-  <!-- Navigation par onglets -->
-  <div class="nav-tabs" style="display: flex; gap: 10px; margin-left: 20px;">
-    <button class="btn btn-sm btn-ghost active" onclick="switchTab('commandes')">Suivi BL</button>
-    <!-- Bouton admin caché par défaut, s'affiche si authentifié SNCF -->
-    <button class="btn btn-sm btn-warn" onclick="checkSNCF()" id="adminTabButton" style="display:none;">🔍 Import & Liste</button>
-  </div>
-
-  <div class="header-actions">
-    <span id="syncStatus" title="Synchronisation" style="align-self:center;font-size:.8rem;font-weight:700;color:var(--ok);min-width:28px;text-align:center;">✓</span>
-    <button class="btn btn-ghost btn-sm" onclick="location.reload()" title="Recharger l'application">↺ Actualiser</button>
-  </div>
-</header>
-<!-- ================= FIN HEADER / NAVIGATION ================= -->
-
-<!-- Masqué pour éviter toute mention de GitHub -->
-<div id="loadStatus" class="load-status" style="display:none !important;"></div>
-
-<!-- ================= DÉBUT ONGLET 1 : SUIVI COMMANDES (BL) ================= -->
-<div id="tab-commandes" class="tab-content" style="display:block;">
-  <div class="app">
-    <aside class="sidebar">
-      <div class="sidebar-head">
-        <h2>Bons de livraison</h2>
-
-        <!-- Recherche : BL, DM, symbole (article), intitulé, chantier, EE -->
-        <div class="search-row">
-          <div class="search-wrap">
-            <input class="search-box" type="text" id="searchBL" placeholder="BL, DM, symbole, intitulé…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-            <button id="clearSearch" type="button" title="Effacer la recherche">✕</button>
-          </div>
-          <div id="searchThumbContainer" style="display: none; flex-shrink: 0;">
-            <img id="searchThumbImg" src="" alt="" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border);">
-          </div>
-        </div>
-        <label class="only-match">
-          <input type="checkbox" id="onlyMatch"> Afficher seulement les lignes trouvées
-        </label>
-        <div class="search-hint">Plusieurs mots = tous doivent correspondre (ex : griffe 12345)</div>
-
-        <div class="sidebar-stats" id="sidebarStats"></div>
-      </div>
-      <div class="bl-list" id="blList"></div>
-    </aside>
-
-    <main class="main">
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">📋</div>
-        <div class="empty-title">Aucun BL sélectionné</div>
-        <div class="empty-sub">Sélectionnez un bon de livraison dans la colonne de gauche.</div>
-      </div>
-      <div class="bl-panel" id="blPanel" style="display:none">
-        <div class="bl-toolbar">
-          <div class="toolbar-info">
-            <div class="bl-title" id="panelTitle"></div>
-            <div class="bl-subtitle" id="panelSub"></div>
-          </div>
-          <div class="progress-wrap">
-            <div class="progress-bar-bg"><div class="progress-bar" id="progBar"></div></div>
-            <span id="progTxt"></span>
-          </div>
-          <button class="btn btn-sm btn-warn" id="btnShare">↗ Exporter</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th class="td-check" style="width: 35px; text-align: center;">
-                  <input type="checkbox" id="cbSelectAll" title="Tout cocher / décocher">
-                </th>
-                <th style="width: 55px; text-align: center; font-size: 0.75rem;">Photo</th>
-                <th class="col-dm" style="width: 60px; font-size: 0.75rem;">N° DM</th>
-                <th class="col-ligne" style="width: 45px; font-size: 0.75rem;">Ligne</th>
-                <th style="width: 45px; text-align: center; font-size: 0.75rem;">EE</th>
-                <th style="font-size: 0.75rem; text-align: left; padding-left: 8px;">Détails de l'article & Réception</th>
-              </tr>
-            </thead>
-            <tbody id="blTbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </main>
-  </div>
-</div>
-<!-- ================= FIN ONGLET 1 : SUIVI COMMANDES (BL) ================= -->
-
-<!-- ================= DÉBUT ONGLET 2 : MISE À JOUR DE LA BASE (ADMIN SNCF) ================= -->
-<div id="tab-admin" class="tab-content" style="display:none; padding: 20px; max-width: 900px; margin: 0 auto;">
-  <h2>📋 Base des commandes</h2>
-
-  <div id="adminSummary" style="font-size: 0.85rem; margin: 10px 0 15px; line-height: 1.6;"></div>
-
-  <div style="background: var(--surface2, #1e222d); border: 1px dashed var(--border, #2a2f3d); padding: 15px; border-radius: var(--radius, 6px); margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-    <div>
-      <div style="font-weight: bold; font-size: 0.9rem; color: var(--text);">Compléter la base avec un fichier</div>
-      <div style="font-size: 0.75rem; color: var(--muted);">Excel (.xlsx, .xlsm, .xls) ou CSV. Ajoute les nouvelles lignes, met à jour les existantes, conserve le pointage.</div>
-    </div>
-    <div>
-      <input type="file" id="importCustomFile" accept=".csv, .txt, .xls, .xlsx, .xlsm" style="display: none;" onchange="handleCustomFileImport(event)">
-      <button class="btn btn-sm btn-warn" onclick="document.getElementById('importCustomFile').click()">📂 Choisir un fichier</button>
-    </div>
-  </div>
-
-  <div id="importStatusInfo" style="font-size: 0.8rem; color: var(--muted); margin-bottom: 10px;"></div>
-  <div id="importPreview"></div>
-</div>
-<!-- ================= FIN ONGLET 2 : MISE À JOUR DE LA BASE ================= -->
-
-<!-- ================= DÉBUT MODALES (EXPORT & CONFIG) ================= -->
-<!-- EXPORT MODAL -->
-<div class="modal-backdrop" id="shareModal" style="display:none">
-  <div class="modal-box modal-sm">
-    <div class="modal-header">
-      <h2>↗ Exporter / Partager</h2>
-      <button class="btn-close" data-close="shareModal">✕</button>
-    </div>
-    <div class="share-options">
-      <div class="share-opt" id="expXlsx">
-        <span class="share-icon">📊</span>
-        <div><div class="share-label">Excel (.xls)</div><div class="share-desc">Statuts + observations, fond vert sur validés</div></div>
-      </div>
-      <div class="share-opt" id="expCsv">
-        <span class="share-icon">📄</span>
-        <div><div class="share-label">CSV</div><div class="share-desc">Séparateur point-virgule, compatible Excel</div></div>
-      </div>
-      <div class="share-opt" id="expPdf">
-        <span class="share-icon">🖨</span>
-        <div><div class="share-label">Imprimer / PDF</div><div class="share-desc">Fiche de réception A4 avec zone de signature</div></div>
-      </div>
-    </div>
-    <button class="btn btn-ghost" data-close="shareModal" style="margin-top:4px;width:100%">Fermer</button>
-  </div>
-</div>
-
-
-<div class="toast" id="toast"></div>
-<!-- SDK Supabase -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<div id="connexion" hidden><h3>Connexion</h3><input id="mail" type="email" placeholder="Mail"><input id="mdp" type="password" placeholder="Mot de passe"><label style="display:block;margin-bottom:8px"><input type="checkbox" onchange="mdp.type = this.checked ? 'text' : 'password'" style="width:auto;margin:0 6px 0 0">👁️ Afficher le mot de passe</label><button id="entrer">Se connecter</button></div>
+<div id="appli" hidden><header>🧰 Recherche matière</header>
+<div class="puces" id="puces"><button data-f="" style="--c:#4f46e5" aria-pressed="true">🔍 Tout</button><button data-f="cmd" style="--c:#dc2626">🛒 À commander</button><button data-f="liv" style="--c:#ea580c">🚚 À livrer</button><button data-f="lit" style="--c:#be185d">⚠️ Litiges</button></div>
+<select id="chantiers"></select><input id="q" type="search" placeholder="Symbole, désignation, BL, palette, DM…"><small id="etat"></small> <button id="maj">↻</button><div id="res"></div></div>
 <script>
-  window.supabaseClient = supabase.createClient(
-    "https://thbqkeugjvsxbryfnzuo.supabase.co",
-    "sb_publishable_2-Ij-nrTPeK6rB-kSD-QTg_b42zNakq"
-  );
-</script>
-<!-- ================= DÉBUT CHARGEMENT DES SCRIPTS ================= -->
-<script src="js/auth.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/import_custom.js"></script>
-<script src="js/state.js"></script>
-<script src="js/render.js"></script>
-<script src="js/import.js"></script>
-<script src="js/export.js"></script>
-<script src="js/app.js"></script>
-
-<!-- Script de restauration de l'affichage du bouton admin au chargement -->
-<script>
-window.addEventListener('load', function() {
-    var savedCompany = localStorage.getItem('user_company');
-    var savedCode = localStorage.getItem('sncf_auth_code');
-    var adminBtn = document.getElementById('adminTabButton');
-
-    if ((savedCompany === 'SNCF' || savedCode) && adminBtn) {
-        adminBtn.style.display = 'inline-block';
-    }
-});
-
-// Protégé : ces éléments (btnSaveCompany, companyModal) peuvent ne pas exister dans la page
-var _btnSaveCompany = document.getElementById('btnSaveCompany');
-if (_btnSaveCompany) {
-    _btnSaveCompany.addEventListener('click', function() {
-        var input = document.getElementById('inputCompanyName');
-        var val = input ? input.value.trim().toUpperCase() : '';
-        var modal = document.getElementById('companyModal');
-        if (val === 'SNCF') {
-            localStorage.setItem('user_company', 'SNCF');
-            if (modal) modal.style.display = 'none';
-
-            var adminBtn = document.getElementById('adminTabButton');
-            if (adminBtn) adminBtn.style.display = 'inline-block';
-
-            if (typeof checkSNCF === 'function') checkSNCF();
-        } else if (val) {
-            localStorage.setItem('user_company', val);
-            if (modal) modal.style.display = 'none';
-        }
-    });
+const SB_URL = "https://thbqkeugjvsxbryfnzuo.supabase.co";
+const SB_CLE = "sb_publishable_2-Ij-nrTPeK6rB-kSD-QTg_b42zNakq";
+const lireSession = () => { try { return JSON.parse(localStorage.getItem("sbSession")); } catch (e) { return null; } };
+async function sbAuth(type, corps) {
+  const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=${type}`, { method: "POST", headers: { apikey: SB_CLE, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  if (!r.ok) throw new Error("Connexion refusée");
+  const j = await r.json();
+  localStorage.setItem("sbSession", JSON.stringify({ jeton: j.access_token, renouv: j.refresh_token, fin: Date.now() + (j.expires_in - 60) * 1000 }));
 }
+async function sbFetch(chemin, options = {}) {
+  let x = lireSession();
+  if (!x) throw new Error("Non connecté");
+  if (Date.now() > x.fin) { await sbAuth("refresh_token", { refresh_token: x.renouv }); x = lireSession(); }
+  const r = await fetch(`${SB_URL}/rest/v1/${chemin}`, { ...options, headers: { apikey: SB_CLE, Authorization: "Bearer " + x.jeton, "Content-Type": "application/json", ...options.headers } });
+  if (!r.ok) throw new Error("Supabase " + r.status);
+  return r;
+}
+const $ = i => document.getElementById(i);
+const norm = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+const html = v => String(v ?? "").replace(/[&<>"]/g, c => "&#" + c.charCodeAt(0) + ";");
+const IMG = "https://thbqkeugjvsxbryfnzuo.supabase.co/storage/v1/object/public/MIGNATURE_K1/";
+const IMG2 = "https://raw.githubusercontent.com/lebob18-ux/MIGNATURE_K1/main/IMG_JPG/";
+let fiches = [], date = "", filtre = "";
+const nb = v => Number(v) || 0;
+const arrondi = v => Math.round(v * 1000) / 1000;
+const expedie = f => arrondi(f.bl.reduce((t, b) => t + nb(b.exp), 0));
+const litige = f => arrondi(f.bl.reduce((t, b) => t + (b.date ? Math.max(0, nb(b.exp) - nb(b.rec)) : 0), 0));
+const FILTRES = { cmd: f => nb(f.reste) > 0, liv: f => nb(f.dem) > expedie(f), lit: f => litige(f) > 0 };
+function charger(rangs) {
+  date = rangs.map(r => r.maj).sort().pop() || "";
+  fiches = rangs.flatMap(r => r.donnees.map(f => ({ ...f, ch: r.chantier,
+    texte: norm([r.chantier, f.s, f.d, ...f.l.flatMap(l => [l.i, l.dm]), ...f.bl.flatMap(b => [b.n, b.pal, b.dm])].join(" ")) })));
+  const choisi = $("chantiers").value;
+  $("chantiers").innerHTML = '<option value="">🏗️ Tous les chantiers</option>' + [...new Set(fiches.map(f => f.ch))].sort().map(c => `<option>${html(c)}</option>`).join("");
+  $("chantiers").value = choisi;
+  if ($("chantiers").selectedIndex < 0) $("chantiers").value = "";
+}
+function carte(f) {
+  const dem = nb(f.dem), exp = expedie(f);
+  const [couleur, badge] = litige(f) > 0 ? ["#be185d", "⚠️ Litige : " + litige(f)]
+    : nb(f.reste) > 0 ? ["#dc2626", "🛒 " + f.reste + " à commander"]
+    : dem > exp ? ["#ea580c", "🚚 " + arrondi(dem - exp) + " à livrer"]
+    : nb(f.reste) < 0 ? ["#7c3aed", "📦 " + -f.reste + " en trop"]
+    : dem ? ["#16a34a", "✅ Tout est là"] : ["#64748b", f.etat || "ℹ️ Info"];
+  return `<article style="--c:${couleur}"><div><b>${html(f.s)}</b> ${html(f.d)}<br><small>🏗️ ${html(f.ch)}</small><br>
+    <span class="badge">${html(badge)}</span>
+    ${dem ? `<div class="jauge"><i style="width:${Math.min(100, exp / dem * 100)}%"></i></div><small>expédié ${html(exp)} sur ${html(dem)} demandé(s)${f.c ? " · cond. " + html(f.c) : ""}</small><br>` : ""}
+    <small>${f.l.map(l => "Demande " + html(l.i) + (l.dm ? " · DM " + html(l.dm) : "")).join("<br>")}</small>
+    ${f.bl.map(b => `<br>📦 BL ${html(b.n)}${b.pal ? " · palette " + html(b.pal) : ""} · expédié ${html(b.exp)}${b.date ? " · reçu " + html(b.rec) + " le " + html(b.date.split("-").reverse().join("/")) : ""}`).join("")}</div>
+    <img loading="lazy" alt="" src="${IMG}${encodeURIComponent(f.s)}.jpg" onerror="if(!this.dataset.x){this.dataset.x=1;this.src='${IMG2}${encodeURIComponent(f.s)}.jpg'}else this.remove()"></article>`;
+}
+function afficher(note = "") {
+  const mots = norm($("q").value).split(/\s+/).filter(Boolean), ch = $("chantiers").value;
+  const actif = mots.length || filtre || ch;
+  const ok = actif ? fiches.filter(f => (!ch || f.ch === ch) && (!filtre || FILTRES[filtre](f)) && mots.every(x => f.texte.includes(x))) : [];
+  $("etat").textContent = (date ? "Données du " + new Date(date).toLocaleString("fr-FR") : "Aucune donnée") + (actif ? " · " + ok.length + " résultat(s)" + (ok.length > 100 ? " (100 affichés)" : "") : "") + note;
+  $("res").innerHTML = ok.slice(0, 100).map(carte).join("") || (actif ? "<p>🎉 Rien dans cette liste.</p>" : "<p>👆 Choisis une liste ou tape une recherche.</p>");
+}
+async function actualiser() {
+  try {
+    const rangs = await (await sbFetch("suivi_recherche?select=chantier,donnees,maj")).json();
+    charger(rangs);
+    try { localStorage.setItem("donnees", JSON.stringify(rangs)); } catch (e) {}
+    afficher();
+  } catch (e) { afficher(" · hors ligne ou " + e.message); }
+}
+function demarrer() {
+  const connecte = !!lireSession();
+  $("connexion").hidden = connecte;
+  $("appli").hidden = !connecte;
+  if (!connecte) return;
+  try { charger(JSON.parse(localStorage.getItem("donnees")) || []); } catch (e) {}
+  actualiser();
+}
+$("entrer").onclick = async () => {
+  try { await sbAuth("password", { email: $("mail").value.trim(), password: $("mdp").value }); $("mdp").value = ""; demarrer(); }
+  catch (e) { alert(e.message); }
+};
+$("q").oninput = () => afficher();
+$("chantiers").onchange = () => afficher();
+$("puces").onclick = e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  filtre = b.dataset.f;
+  $("puces").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  afficher();
+};
+$("maj").onclick = actualiser;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+demarrer();
 </script>
-<!-- ================= FIN CHARGEMENT DES SCRIPTS ================= -->
-
 </body>
 </html>
